@@ -1,7 +1,7 @@
 package com.centauri.securemessage.logging;
 
-import com.centauri.securemessage.MessageEntity;
-import com.centauri.securemessage.MessageRepository;
+import com.centauri.securemessage.entity.MessageEntity;
+import com.centauri.securemessage.repository.MessageRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;

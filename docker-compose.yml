@@ -1,0 +1,21 @@
+# docker compose up --build, then open http://localhost:5173
+# Ports are bound to this machine only, because the seeded passwords are for development.
+services:
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      # Optional. Left empty, a random signing key is generated at each start.
+      APP_AUTH_SECRET: ${APP_AUTH_SECRET:-}
+      APP_EXPIRY_AFTER: ${APP_EXPIRY_AFTER:-PT72H}
+      APP_CORS_ORIGIN: http://localhost:5173
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      - api
