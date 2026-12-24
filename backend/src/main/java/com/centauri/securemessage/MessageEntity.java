@@ -8,8 +8,8 @@ import java.util.Set;
 @Entity
 @Table(name = "message")
 public class MessageEntity {
-    static final int SUBJECT_MAX = 512;
-    static final int BODY_MAX = 4000;
+    public static final int SUBJECT_MAX = 512;
+    public static final int BODY_MAX = 4000;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

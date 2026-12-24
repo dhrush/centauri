@@ -27,7 +27,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 /**
  * Loads the seed files. Records are treated as untrusted: a bad record is skipped or flagged rather than
@@ -36,7 +35,6 @@ import java.util.regex.Pattern;
 @Component
 public class SeedLoader implements CommandLineRunner {
     private static final Logger log = LoggerFactory.getLogger(SeedLoader.class);
-    private static final Pattern SSN = Pattern.compile("\\d{3}-\\d{2}-\\d{4}");
     /** Default column length for ids and addresses. */
     private static final int TEXT_MAX = 255;
 
@@ -222,7 +220,7 @@ public class SeedLoader implements CommandLineRunner {
                 warnings.add(WarningCode.SENDER_DEACTIVATED);
             }
         }
-        if (content.subject() != null && SSN.matcher(content.subject()).find()) {
+        if (Ssn.isIn(content.subject())) {
             warnings.add(WarningCode.SSN_IN_SUBJECT);
         }
         if (content.externalId() == null) {

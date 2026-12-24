@@ -29,6 +29,12 @@ public class ApiExceptionHandler {
         return new ApiError("Invalid request", fields);
     }
 
+    @ExceptionHandler(InvalidFieldsException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    ApiError invalidFields(InvalidFieldsException e) {
+        return new ApiError("Invalid request", e.fields());
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     ApiError unreadableBody() {

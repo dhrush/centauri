@@ -1,6 +1,7 @@
 package com.centauri.securemessage.auth;
 
 import com.centauri.securemessage.MessageRepository;
+import com.centauri.securemessage.MutableClock;
 import com.centauri.securemessage.SeedLoader;
 import com.centauri.securemessage.UserRepository;
 import com.centauri.securemessage.UserStatus;
@@ -25,11 +26,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.security.Principal;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -186,25 +184,6 @@ class AuthTest {
         @GetMapping("/test/whoami")
         String whoAmI(Principal principal) {
             return principal.getName();
-        }
-    }
-
-    static class MutableClock extends Clock {
-        Instant now = Instant.parse("2026-12-24T12:00:00Z");
-
-        @Override
-        public Instant instant() {
-            return now;
-        }
-
-        @Override
-        public ZoneId getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone) {
-            return this;
         }
     }
 }
