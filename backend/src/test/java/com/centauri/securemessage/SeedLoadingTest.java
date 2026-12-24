@@ -16,6 +16,7 @@ import java.io.IOException;
 
 import static com.centauri.securemessage.WarningCode.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @ExtendWith(OutputCaptureExtension.class)
@@ -157,6 +158,14 @@ class SeedLoadingTest {
                  {"id":"good","externalId":"5","status":"SENT"}]""".formatted("x".repeat(4001))));
 
         assertThat(messages.findAll()).extracting(MessageEntity::getExternalId).containsExactly("5");
+    }
+
+    @Test
+    void anUnreadableSeedFileIsReportedWithoutQuotingIt() {
+        assertThatThrownBy(() -> loader.read("invalid-seed.json"))
+                .hasMessageContaining("invalid-seed.json is not valid JSON")
+                .hasNoCause()
+                .message().doesNotContain("Zebra");
     }
 
     private MessageEntity only(String externalId) {

@@ -1,12 +1,13 @@
 package com.centauri.securemessage;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -27,7 +28,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 /**
  * Loads the seed files. Records are treated as untrusted: a bad record is skipped or flagged rather than
@@ -36,18 +36,20 @@ import java.util.regex.Pattern;
 @Component
 public class SeedLoader implements CommandLineRunner {
     private static final Logger log = LoggerFactory.getLogger(SeedLoader.class);
-    private static final Pattern SSN = Pattern.compile("\\d{3}-\\d{2}-\\d{4}");
     /** Default column length for ids and addresses. */
     private static final int TEXT_MAX = 255;
 
     private final ObjectMapper mapper;
     private final UserRepository users;
     private final MessageRepository messages;
+    private final PasswordEncoder encoder;
 
-    public SeedLoader(ObjectMapper mapper, UserRepository users, MessageRepository messages) {
+    public SeedLoader(ObjectMapper mapper, UserRepository users, MessageRepository messages,
+                      PasswordEncoder encoder) {
         this.mapper = mapper;
         this.users = users;
         this.messages = messages;
+        this.encoder = encoder;
     }
 
     @Override
@@ -59,11 +61,14 @@ public class SeedLoader implements CommandLineRunner {
     JsonNode read(String path) throws IOException {
         try (InputStream input = new ClassPathResource(path).getInputStream()) {
             return mapper.readTree(input);
+        } catch (JsonProcessingException e) {
+            // The parser's message quotes the file, so it must not be passed on as the cause.
+            throw new IllegalStateException(
+                    path + " is not valid JSON near line " + e.getLocation().getLineNr());
         }
     }
 
     void loadUsers(JsonNode records) {
-        var encoder = new BCryptPasswordEncoder();
         for (JsonNode record : records) {
             String id = text(record, "id");
             String address = normalize(text(record, "address"));
@@ -220,7 +225,7 @@ public class SeedLoader implements CommandLineRunner {
                 warnings.add(WarningCode.SENDER_DEACTIVATED);
             }
         }
-        if (content.subject() != null && SSN.matcher(content.subject()).find()) {
+        if (Ssn.isIn(content.subject())) {
             warnings.add(WarningCode.SSN_IN_SUBJECT);
         }
         if (content.externalId() == null) {
@@ -234,7 +239,7 @@ public class SeedLoader implements CommandLineRunner {
         log.info("seed record={} warningCodes={}", record.id(), warnings.stream().sorted().toList());
     }
 
-    static String normalize(String address) {
+    public static String normalize(String address) {
         return address == null ? null : address.trim().toLowerCase(Locale.ROOT);
     }
 
