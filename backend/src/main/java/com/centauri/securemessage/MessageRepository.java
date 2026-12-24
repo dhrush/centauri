@@ -16,6 +16,26 @@ public interface MessageRepository extends JpaRepository<MessageEntity, Long> {
 
     List<MessageEntity> findAllByFromAddress(String fromAddress);
 
+    /**
+     * Expires every message still SENT that was sent before the cutoff. A message with no usable sent time
+     * never matches, because its age is unknown.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update MessageEntity m
+               set m.status = com.centauri.securemessage.MessageStatus.EXPIRED
+             where m.status = com.centauri.securemessage.MessageStatus.SENT and m.sentAt < :cutoff""")
+    int expireSentBefore(@Param("cutoff") Instant cutoff);
+
+    /** The same rule for one message. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update MessageEntity m
+               set m.status = com.centauri.securemessage.MessageStatus.EXPIRED
+             where m.id = :id and m.status = com.centauri.securemessage.MessageStatus.SENT
+               and m.sentAt < :cutoff""")
+    int expireIfSentBefore(@Param("id") Long id, @Param("cutoff") Instant cutoff);
+
     /** Changes nothing unless the message is still SENT, so it cannot overwrite a newer status. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""

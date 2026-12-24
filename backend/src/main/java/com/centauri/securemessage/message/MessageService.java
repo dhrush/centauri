@@ -10,6 +10,7 @@ import com.centauri.securemessage.UserEntity;
 import com.centauri.securemessage.UserRepository;
 import com.centauri.securemessage.UserStatus;
 import com.centauri.securemessage.WarningCode;
+import com.centauri.securemessage.expiry.ExpiryPolicy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,11 +34,13 @@ class MessageService {
     private final MessageRepository messages;
     private final UserRepository users;
     private final Clock clock;
+    private final ExpiryPolicy expiry;
 
-    MessageService(MessageRepository messages, UserRepository users, Clock clock) {
+    MessageService(MessageRepository messages, UserRepository users, Clock clock, ExpiryPolicy expiry) {
         this.messages = messages;
         this.users = users;
         this.clock = clock;
+        this.expiry = expiry;
     }
 
     /**
@@ -93,7 +96,10 @@ class MessageService {
                 .toList();
     }
 
-    /** The recipient's first successful call marks the message delivered; nothing else changes it. */
+    /**
+     * The recipient's first successful call marks the message delivered, or expired if it is already overdue.
+     * Either way it is returned in full. Nobody else's call changes it.
+     */
     @Transactional
     MessageDetail open(String userId, long messageId) {
         String address = user(userId).getAddress();
@@ -102,7 +108,10 @@ class MessageService {
                 .orElseThrow(MessageNotFoundException::new);
         if (address.equals(message.getToAddress()) && message.getStatus() == MessageStatus.SENT) {
             Instant now = now();
-            messages.markDelivered(messageId, now, now.toString());
+            // Expire first, so an overdue message is never delivered just because the job has not run yet.
+            if (messages.expireIfSentBefore(messageId, expiry.cutoff()) == 0) {
+                messages.markDelivered(messageId, now, now.toString());
+            }
             // Read again: another request may have changed the status first.
             message = messages.findById(messageId).orElseThrow(MessageNotFoundException::new);
         }
