@@ -1,5 +1,6 @@
 package com.centauri.securemessage;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -60,6 +61,10 @@ public class SeedLoader implements CommandLineRunner {
     JsonNode read(String path) throws IOException {
         try (InputStream input = new ClassPathResource(path).getInputStream()) {
             return mapper.readTree(input);
+        } catch (JsonProcessingException e) {
+            // The parser's message quotes the file, so it must not be passed on as the cause.
+            throw new IllegalStateException(
+                    path + " is not valid JSON near line " + e.getLocation().getLineNr());
         }
     }
 

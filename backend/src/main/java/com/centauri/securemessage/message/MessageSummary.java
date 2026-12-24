@@ -13,4 +13,8 @@ import java.util.List;
 record MessageSummary(Long id, String from, String fromName, String to, String toName, String subject,
                       MessageStatus status, Instant sentAt, String sentAtText, boolean timeUncertain,
                       List<WarningCode> warnings) {
+    @Override
+    public String toString() {
+        return "MessageSummary[id=" + id + "]";
+    }
 }
