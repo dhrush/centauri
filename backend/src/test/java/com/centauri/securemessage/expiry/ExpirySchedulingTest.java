@@ -22,8 +22,12 @@ class ExpirySchedulingTest {
     @Autowired MessageRepository messages;
 
     @Test
-    void overdueSeedMessagesExpireWithoutAnyRequest() throws Exception {
-        // EXT-1002 is SENT in the seed data, with a sent time well over 72 hours in the past.
+    void overdueMessagesExpireWithoutAnyRequest() throws Exception {
+        // EXT-1002 is SENT in the seed data, with a sent time well over 72 hours in the past. Put it back
+        // to SENT after startup, so only a later scheduled run can expire it.
+        var message = messages.findAllByExternalId("EXT-1002").get(0);
+        message.setStatus(MessageStatus.SENT);
+        messages.save(message);
         Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
         while (status() != MessageStatus.EXPIRED && Instant.now().isBefore(deadline)) {
             Thread.sleep(50);
