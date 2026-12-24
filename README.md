@@ -81,17 +81,17 @@ Pages in `pages/`, shared pieces in `components/`, one API client (`api.ts`) and
 - Status changes are conditional updates (`... WHERE status = 'SENT'`), so a fetch and the expiry job cannot overwrite each other.
 - A message expires when it is *older than* 72 hours. A recipient who opens an overdue one before the job runs gets it as EXPIRED, still readable.
 - Lists and the sender's own views never change status. The web app fetches a message only when it is opened.
-- Tests move an injected clock, so none waits for time to pass.
+- The 72-hour rule is tested by moving an injected clock, so the test does not wait for time to pass.
 
 **Sensitive content**
 - Message content, passwords and tokens are kept out of logs, including with debug logging on. The loggers that would print them are held down, and a test runs with TRACE logging to check.
 - Unhandled errors log the type and stack only, because messages can quote SQL values.
-- Error responses never repeat what was sent.
+- Login and input errors never repeat the values that were sent.
 - SSNs in subjects are masked in lists.
 
 ## Problems found in the data
 
-Each problem is flagged or skipped, never silently repaired or guessed. Flags are warning codes returned by the API and shown in the web app.
+Nothing missing is guessed or filled in. Problems that affect what a message means are flagged or skipped; the only unflagged changes are tidying address case and spaces, merging an identical copy and ignoring an unexpected field. Flags are warning codes returned by the API and shown in the web app.
 
 | Record | Problem | Handling |
 |---|---|---|
@@ -104,8 +104,10 @@ Each problem is flagged or skipped, never silently repaired or guessed. Flags ar
 | m-010, u-4 | Mixed case and surrounding spaces in addresses | Trimmed and lowercased |
 | m-011 | No body | Loaded; shown as "No content" |
 | m-012 | Delivered before it was sent | Loaded, flagged |
-| m-012 | Unexpected `org` field | Ignored |
+| m-012 | Unexpected `org` field, naming the recipient's organization | Ignored; organization comes from the user records |
 | m-013 | Sender from outside both organizations | Loaded, "unverified sender" |
+| u-2 | Deactivated user | Cannot log in or receive new messages |
+| Older SENT messages | Fixed dates, already more than 72 hours old | Expired at startup, like any other message |
 | users.json | Plain-text passwords | Hashed on load, never logged |
 
 The loader also handles cases the current files do not contain: different messages sharing an external ID are both kept and flagged; records with unusable fields are skipped without stopping startup; a user with no password cannot log in.
@@ -127,9 +129,9 @@ The loader also handles cases the current files do not contain: different messag
 - **No paging.** Fine for this data size.
 - A draft is lost if the session ends while you are writing it.
 
-## Deferred, and what next
+## What I would change with more time
 
-In the order I would do them:
+None of these is built. In the order I would do them:
 
 1. Rate limiting and lockout on login. There is none today.
 2. A persistent database with schema migrations, and ownership by user id.
