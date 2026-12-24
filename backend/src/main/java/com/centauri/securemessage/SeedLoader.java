@@ -9,15 +9,37 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Pattern;
 
+/**
+ * Loads the seed files. Records are treated as untrusted: a bad record is skipped or flagged rather than
+ * stopping startup, and only record ids and codes are logged.
+ */
 @Component
 public class SeedLoader implements CommandLineRunner {
     private static final Logger log = LoggerFactory.getLogger(SeedLoader.class);
+    private static final Pattern SSN = Pattern.compile("\\d{3}-\\d{2}-\\d{4}");
+    /** Default column length for ids and addresses. */
+    private static final int TEXT_MAX = 255;
+
     private final ObjectMapper mapper;
     private final UserRepository users;
     private final MessageRepository messages;
@@ -29,112 +51,252 @@ public class SeedLoader implements CommandLineRunner {
     }
 
     @Override
-    public void run(String... args) throws Exception {
-        loadUsers();
-        loadMessages();
+    public void run(String... args) throws IOException {
+        loadUsers(read("seed/users.json"));
+        loadMessages(read("seed/messages.json"));
     }
 
-    void loadUsers() throws Exception {
+    JsonNode read(String path) throws IOException {
+        try (InputStream input = new ClassPathResource(path).getInputStream()) {
+            return mapper.readTree(input);
+        }
+    }
+
+    void loadUsers(JsonNode records) {
         var encoder = new BCryptPasswordEncoder();
-        try (InputStream input = new ClassPathResource("seed/users.json").getInputStream()) {
-            JsonNode records = mapper.readTree(input);
-            for (JsonNode record : records) {
-                String id = record.path("id").asText();
-                String address = normalize(record.path("address").asText());
-                UserEntity user = users.findById(id).orElseGet(UserEntity::new);
-                user.setId(id);
-                user.setDisplayName(record.path("displayName").asText(null));
-                user.setAddress(address);
-                user.setOrg(record.path("org").asText(null));
-                user.setStatus(UserStatus.valueOf(record.path("status").asText("INACTIVE")));
-                user.setPasswordHash(encoder.encode(record.path("devPassword").asText()));
-                users.save(user);
-                log.info("seed record={} warningCodes=[]", id);
+        for (JsonNode record : records) {
+            String id = text(record, "id");
+            String address = normalize(text(record, "address"));
+            if (id == null) {
+                skip(id, SkipReason.MISSING_ID);
+                continue;
             }
+            if (address == null) {
+                skip(id, SkipReason.MISSING_ADDRESS);
+                continue;
+            }
+            String displayName = text(record, "displayName");
+            String org = text(record, "org");
+            if (tooLong(TEXT_MAX, id, address, displayName, org)) {
+                skip(id, SkipReason.FIELD_TOO_LONG);
+                continue;
+            }
+            if (users.findByAddress(address).filter(other -> !other.getId().equals(id)).isPresent()) {
+                skip(id, SkipReason.DUPLICATE_ADDRESS);
+                continue;
+            }
+
+            var warnings = EnumSet.noneOf(WarningCode.class);
+            UserEntity user = users.findById(id).orElseGet(UserEntity::new);
+            user.setId(id);
+            user.setDisplayName(displayName);
+            user.setAddress(address);
+            user.setOrg(org);
+
+            UserStatus status = parseEnum(UserStatus.class, text(record, "status"));
+            if (status == null) {
+                warnings.add(WarningCode.UNKNOWN_USER_STATUS);
+                status = UserStatus.INACTIVE;
+            }
+            user.setStatus(status);
+            user.setDeactivatedOn(parseDate(text(record, "deactivatedAt")));
+
+            // No hash means no password can ever match. Never trim or default a password.
+            JsonNode password = record.path("devPassword");
+            if (password.isTextual() && !password.textValue().isBlank()) {
+                user.setPasswordHash(encoder.encode(password.textValue()));
+            } else {
+                user.setPasswordHash(null);
+                warnings.add(WarningCode.NO_PASSWORD);
+            }
+            users.save(user);
+            log.info("seed record={} warningCodes={}", id, warnings);
         }
     }
 
-    void loadMessages() throws Exception {
-        try (InputStream input = new ClassPathResource("seed/messages.json").getInputStream()) {
-            JsonNode records = mapper.readTree(input);
-            for (JsonNode record : records) {
-                String id = record.path("id").asText();
-                if (record.path("test").asBoolean(false)
-                        || "CANCELLED".equalsIgnoreCase(record.path("status").asText())) {
-                    log.info("seed record={} warningCodes=[record cancelled]", id);
-                    continue;
-                }
+    void loadMessages(JsonNode records) {
+        // Group exact copies first, so the choice between them does not depend on file order.
+        Map<Content, List<Candidate>> groups = new LinkedHashMap<>();
+        Set<String> seenIds = new HashSet<>();
+        for (JsonNode record : records) {
+            String id = text(record, "id");
+            if (id == null) {
+                skip(id, SkipReason.MISSING_ID);
+                continue;
+            }
+            if (!seenIds.add(id)) {
+                skip(id, SkipReason.DUPLICATE_RECORD_ID);
+                continue;
+            }
+            if (record.path("test").asBoolean(false) || "CANCELLED".equalsIgnoreCase(text(record, "status"))) {
+                skip(id, SkipReason.TEST_OR_CANCELLED);
+                continue;
+            }
+            MessageStatus status = parseEnum(MessageStatus.class, text(record, "status"));
+            if (status == null) {
+                skip(id, SkipReason.INVALID_STATUS);
+                continue;
+            }
+            var content = new Content(
+                    text(record, "externalId"),
+                    normalize(text(record, "from")),
+                    normalize(text(record, "to")),
+                    text(record, "subject"),
+                    text(record, "body"),
+                    text(record, "sentAt"),
+                    null);
+            String deliveredAt = text(record, "deliveredAt");
+            if (tooLong(TEXT_MAX, id, content.externalId(), content.from(), content.to(), content.sentAt(), deliveredAt)
+                    || tooLong(MessageEntity.SUBJECT_MAX, content.subject())
+                    || tooLong(MessageEntity.BODY_MAX, content.body())) {
+                skip(id, SkipReason.FIELD_TOO_LONG);
+                continue;
+            }
+            // Without an externalId there is nothing to say two records are the same message.
+            var key = content.externalId() == null ? content.onlyFor(id) : content;
+            groups.computeIfAbsent(key, k -> new ArrayList<>()).add(new Candidate(id, status, deliveredAt));
+        }
 
-                String externalId = record.path("externalId").asText();
-                String from = normalize(record.path("from").asText());
-                String to = normalize(record.path("to").asText());
-                String subject = record.path("subject").asText(null);
-                String body = record.hasNonNull("body") ? record.path("body").asText() : null;
+        Map<String, Integer> versions = new HashMap<>();
+        groups.keySet().stream()
+                .map(Content::externalId)
+                .filter(Objects::nonNull)
+                .forEach(externalId -> versions.merge(externalId, 1, Integer::sum));
 
-                var duplicate = messages.findByExternalId(externalId);
-                if (duplicate.isPresent()) {
-                    log.info("seed record={} warningCodes=[duplicate externalId]", id);
-                    continue;
-                }
+        groups.forEach((content, copies) -> {
+            // Most advanced status wins (DELIVERED over SENT), then the lowest record id.
+            copies.sort(Comparator.comparingInt((Candidate c) -> rank(c.status())).reversed()
+                    .thenComparing(Candidate::id));
+            Candidate kept = copies.get(0);
+            copies.stream().skip(1).forEach(copy -> skip(copy.id(), SkipReason.DUPLICATE_MESSAGE));
+            if (copies.stream().anyMatch(copy -> messages.existsBySeedRecordId(copy.id()))) {
+                skip(kept.id(), SkipReason.ALREADY_LOADED);
+                return;
+            }
+            save(content, kept, versions.getOrDefault(content.externalId(), 0) > 1);
+        });
+    }
 
-                MessageEntity message = new MessageEntity();
-                message.setExternalId(externalId);
-                message.setFromAddress(from);
-                message.setToAddress(to);
-                message.setSubject(subject);
-                message.setBody(body);
-                message.setStatus(MessageStatus.valueOf(record.path("status").asText("SENT")));
+    private void save(Content content, Candidate record, boolean conflicting) {
+        MessageEntity message = new MessageEntity();
+        message.setSeedRecordId(record.id());
+        message.setExternalId(content.externalId());
+        message.setFromAddress(content.from());
+        message.setToAddress(content.to());
+        message.setSubject(content.subject());
+        message.setBody(content.body());
+        message.setStatus(record.status());
+        message.setSentAtText(content.sentAt());
+        message.setDeliveredAtText(record.deliveredAt());
 
-                String sentText = record.path("sentAt").asText(null);
-                String deliveredText = record.has("deliveredAt") && !record.get("deliveredAt").isNull()
-                        ? record.get("deliveredAt").asText() : null;
-                message.setSentAtText(sentText);
-                message.setDeliveredAtText(deliveredText);
+        Instant sent = parseInstant(content.sentAt());
+        Instant delivered = parseInstant(record.deliveredAt());
+        message.setSentAt(sent);
+        message.setDeliveredAt(delivered);
 
-                Instant sent = parseInstant(sentText);
-                Instant delivered = parseInstant(deliveredText);
-                message.setSentAt(sent);
-                message.setDeliveredAt(delivered);
-                if (sent == null || deliveredText != null && delivered == null) {
-                    message.setTimeUncertain(true);
-                    message.getWarningCodes().add("time uncertain");
-                }
-
-                if (!users.findByAddress(to).isPresent()) {
-                    message.getWarningCodes().add("recipient not found");
-                }
-                var sender = users.findByAddress(from);
-                if (sender.isEmpty()) {
-                    message.getWarningCodes().add("unverified sender");
-                } else if (sender.get().getStatus() == UserStatus.INACTIVE) {
-                    message.getWarningCodes().add("sender deactivated");
-                }
-                if (subject != null && subject.matches("(?i).*\\d{3}-\\d{2}-\\d{4}.*")) {
-                    message.getWarningCodes().add("subject SSN masked");
-                }
-                if (sent != null && delivered != null && delivered.isBefore(sent)) {
-                    message.getWarningCodes().add("delivery time before sent");
-                }
-
-                messages.save(message);
-                log.info("seed record={} warningCodes={}", id, message.getWarningCodes().stream().sorted().toList());
+        Set<WarningCode> warnings = message.getWarningCodes();
+        if (sent == null || record.deliveredAt() != null && delivered == null) {
+            message.setTimeUncertain(true);
+            warnings.add(WarningCode.TIME_UNCERTAIN);
+        }
+        if (sent != null && delivered != null && delivered.isBefore(sent)) {
+            warnings.add(WarningCode.DELIVERY_BEFORE_SENT);
+        }
+        if (content.to() == null || users.findByAddress(content.to()).isEmpty()) {
+            warnings.add(WarningCode.RECIPIENT_NOT_FOUND);
+        }
+        var sender = content.from() == null ? null : users.findByAddress(content.from()).orElse(null);
+        if (sender == null) {
+            warnings.add(WarningCode.UNVERIFIED_SENDER);
+        } else if (sender.getStatus() == UserStatus.INACTIVE) {
+            LocalDate sentOn = sent != null
+                    ? LocalDate.ofInstant(sent, ZoneOffset.UTC)
+                    : parseDate(content.sentAt());
+            LocalDate deactivatedOn = sender.getDeactivatedOn();
+            // deactivatedAt is a bare date, so a message sent that same day could be either side of it.
+            if (sentOn == null || deactivatedOn == null || sentOn.equals(deactivatedOn)) {
+                warnings.add(WarningCode.SENDER_DEACTIVATION_TIMING_UNKNOWN);
+            } else if (sentOn.isAfter(deactivatedOn)) {
+                warnings.add(WarningCode.SENDER_DEACTIVATED);
             }
         }
+        if (content.subject() != null && SSN.matcher(content.subject()).find()) {
+            warnings.add(WarningCode.SSN_IN_SUBJECT);
+        }
+        if (content.externalId() == null) {
+            warnings.add(WarningCode.MISSING_EXTERNAL_ID);
+        }
+        if (conflicting) {
+            warnings.add(WarningCode.CONFLICTING_EXTERNAL_ID);
+        }
+
+        messages.save(message);
+        log.info("seed record={} warningCodes={}", record.id(), warnings.stream().sorted().toList());
     }
 
     static String normalize(String address) {
         return address == null ? null : address.trim().toLowerCase(Locale.ROOT);
     }
 
-    private Instant parseInstant(String text) {
-        if (text == null || text.isBlank()) return null;
+    private static void skip(String id, SkipReason reason) {
+        log.info("seed record={} skipped={}", id, reason);
+    }
+
+    /** The field's string value, or null if it is missing, JSON null, blank or not a string. */
+    private static String text(JsonNode record, String field) {
+        JsonNode value = record.path(field);
+        return value.isTextual() && !value.textValue().isBlank() ? value.textValue() : null;
+    }
+
+    private static boolean tooLong(int max, String... values) {
+        for (String value : values) {
+            if (value != null && value.length() > max) return true;
+        }
+        return false;
+    }
+
+    private static <E extends Enum<E>> E parseEnum(Class<E> type, String name) {
+        for (E constant : type.getEnumConstants()) {
+            if (constant.name().equals(name)) return constant;
+        }
+        return null;
+    }
+
+    private static int rank(MessageStatus status) {
+        return switch (status) {
+            case DELIVERED -> 2;
+            case EXPIRED -> 1;
+            case SENT, CANCELLED -> 0;
+        };
+    }
+
+    /** Only timestamps with an explicit zone or offset are accepted; nothing is assumed. */
+    private static Instant parseInstant(String text) {
+        if (text == null) return null;
         try {
-            if (text.matches("^\\d{4}-\\d{2}-\\d{2}T.*Z$")) {
-                return Instant.parse(text);
-            }
             return OffsetDateTime.parse(text).toInstant();
-        } catch (Exception ignored) {
+        } catch (DateTimeParseException e) {
             return null;
         }
+    }
+
+    private static LocalDate parseDate(String text) {
+        if (text == null) return null;
+        try {
+            return LocalDate.parse(text);
+        } catch (DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    /** What makes two records the same message. recordId is set only to keep a record from matching others. */
+    private record Content(String externalId, String from, String to, String subject, String body, String sentAt,
+                           String recordId) {
+        Content onlyFor(String id) {
+            return new Content(externalId, from, to, subject, body, sentAt, id);
+        }
+    }
+
+    private record Candidate(String id, MessageStatus status, String deliveredAt) {
     }
 }

@@ -1,6 +1,7 @@
 package com.centauri.securemessage;
 
 import jakarta.persistence.*;
+import java.time.LocalDate;
 
 @Entity
 @Table(name = "app_user")
@@ -14,6 +15,7 @@ public class UserEntity {
     @Enumerated(EnumType.STRING)
     private UserStatus status;
     private String passwordHash;
+    private LocalDate deactivatedOn;
 
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
@@ -25,6 +27,8 @@ public class UserEntity {
     public void setOrg(String org) { this.org = org; }
     public UserStatus getStatus() { return status; }
     public void setStatus(UserStatus status) { this.status = status; }
+    public LocalDate getDeactivatedOn() { return deactivatedOn; }
+    public void setDeactivatedOn(LocalDate deactivatedOn) { this.deactivatedOn = deactivatedOn; }
     public String getPasswordHash() { return passwordHash; }
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
 }

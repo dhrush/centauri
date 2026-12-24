@@ -25,6 +25,8 @@ coverage/
 
 # OS metadata
 .DS_Store
+__MACOSX/
+._*
 Thumbs.db
 
 # Logs

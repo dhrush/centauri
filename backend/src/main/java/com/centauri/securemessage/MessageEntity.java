@@ -8,16 +8,22 @@ import java.util.Set;
 @Entity
 @Table(name = "message")
 public class MessageEntity {
+    static final int SUBJECT_MAX = 512;
+    static final int BODY_MAX = 4000;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-    @Column(unique = true)
+    /** Not unique: conflicting records that share an externalId are all kept and flagged. */
     private String externalId;
+    /** Id of the seed record this came from; null for messages created any other way. */
+    @Column(unique = true)
+    private String seedRecordId;
     private String fromAddress;
     private String toAddress;
-    @Column(length = 512)
+    @Column(length = SUBJECT_MAX)
     private String subject;
-    @Column(length = 4000)
+    @Column(length = BODY_MAX)
     private String body;
     @Enumerated(EnumType.STRING)
     private MessageStatus status;
@@ -30,12 +36,15 @@ public class MessageEntity {
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "message_warning", joinColumns = @JoinColumn(name = "message_id"))
     @Column(name = "warning_code")
-    private Set<String> warningCodes = new HashSet<>();
+    @Enumerated(EnumType.STRING)
+    private Set<WarningCode> warningCodes = new HashSet<>();
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public String getExternalId() { return externalId; }
     public void setExternalId(String externalId) { this.externalId = externalId; }
+    public String getSeedRecordId() { return seedRecordId; }
+    public void setSeedRecordId(String seedRecordId) { this.seedRecordId = seedRecordId; }
     public String getFromAddress() { return fromAddress; }
     public void setFromAddress(String fromAddress) { this.fromAddress = fromAddress; }
     public String getToAddress() { return toAddress; }
@@ -56,5 +65,5 @@ public class MessageEntity {
     public void setDeliveredAt(Instant deliveredAt) { this.deliveredAt = deliveredAt; }
     public boolean isTimeUncertain() { return timeUncertain; }
     public void setTimeUncertain(boolean timeUncertain) { this.timeUncertain = timeUncertain; }
-    public Set<String> getWarningCodes() { return warningCodes; }
+    public Set<WarningCode> getWarningCodes() { return warningCodes; }
 }

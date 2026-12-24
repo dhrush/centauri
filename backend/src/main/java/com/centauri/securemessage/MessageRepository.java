@@ -1,8 +1,10 @@
 package com.centauri.securemessage;
 
 import org.springframework.data.jpa.repository.JpaRepository;
-import java.util.Optional;
+import java.util.List;
 
 public interface MessageRepository extends JpaRepository<MessageEntity, Long> {
-    Optional<MessageEntity> findByExternalId(String externalId);
+    List<MessageEntity> findAllByExternalId(String externalId);
+
+    boolean existsBySeedRecordId(String seedRecordId);
 }
