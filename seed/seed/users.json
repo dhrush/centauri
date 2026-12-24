@@ -1,0 +1,35 @@
+[
+  {
+    "id": "u-1",
+    "displayName": "Bob Baker",
+    "address": "bob@riverside.direct.example",
+    "org": "riverside",
+    "status": "ACTIVE",
+    "devPassword": "Passw0rd!1"
+  },
+  {
+    "id": "u-2",
+    "displayName": "Carol Chen",
+    "address": "carol@riverside.direct.example",
+    "org": "riverside",
+    "status": "INACTIVE",
+    "deactivatedAt": "2026-10-01",
+    "devPassword": "Passw0rd!2"
+  },
+  {
+    "id": "u-3",
+    "displayName": "Erin Evans",
+    "address": "erin@lakeside.direct.example",
+    "org": "lakeside",
+    "status": "ACTIVE",
+    "devPassword": "Passw0rd!3"
+  },
+  {
+    "id": "u-4",
+    "displayName": "Frank Fox",
+    "address": "  Frank@Lakeside.Direct.Example ",
+    "org": "lakeside",
+    "status": "ACTIVE",
+    "devPassword": "Passw0rd!4"
+  }
+]

@@ -1,0 +1,36 @@
+# Java / Maven
+backend/target/
+*.class
+*.jar
+*.war
+
+# Maven wrapper
+.mvn/timing.properties
+
+# Node / frontend
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Environment and local configuration
+.env
+.env.*
+!.env.example
+
+# IDE / editor
+.vscode/
+.idea/
+*.iml
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Java debug and crash files
+hs_err_pid*
+replay_pid*
