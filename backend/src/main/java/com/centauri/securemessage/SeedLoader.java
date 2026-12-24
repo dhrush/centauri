@@ -6,7 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -43,11 +43,14 @@ public class SeedLoader implements CommandLineRunner {
     private final ObjectMapper mapper;
     private final UserRepository users;
     private final MessageRepository messages;
+    private final PasswordEncoder encoder;
 
-    public SeedLoader(ObjectMapper mapper, UserRepository users, MessageRepository messages) {
+    public SeedLoader(ObjectMapper mapper, UserRepository users, MessageRepository messages,
+                      PasswordEncoder encoder) {
         this.mapper = mapper;
         this.users = users;
         this.messages = messages;
+        this.encoder = encoder;
     }
 
     @Override
@@ -63,7 +66,6 @@ public class SeedLoader implements CommandLineRunner {
     }
 
     void loadUsers(JsonNode records) {
-        var encoder = new BCryptPasswordEncoder();
         for (JsonNode record : records) {
             String id = text(record, "id");
             String address = normalize(text(record, "address"));
@@ -234,7 +236,7 @@ public class SeedLoader implements CommandLineRunner {
         log.info("seed record={} warningCodes={}", record.id(), warnings.stream().sorted().toList());
     }
 
-    static String normalize(String address) {
+    public static String normalize(String address) {
         return address == null ? null : address.trim().toLowerCase(Locale.ROOT);
     }
 
